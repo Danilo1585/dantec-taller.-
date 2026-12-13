@@ -18,10 +18,12 @@ class MainActivity : Activity() {
     private val prefsName = "dantec_data"
     private val repairs = mutableListOf<JSONObject>()
     private val inventory = mutableListOf<JSONObject>()
+    private val clients = mutableListOf<JSONObject>()
     private val chosenParts = mutableListOf<JSONObject>()
     private lateinit var content: LinearLayout
     private lateinit var navRepairs: Button
     private lateinit var navStock: Button
+    private lateinit var navClients: Button
     private var page = "repairs"
     private val bg = Color.rgb(12, 20, 37)
     private val surface = Color.rgb(25, 38, 60)
@@ -74,8 +76,10 @@ class MainActivity : Activity() {
         }
         navRepairs = navButton("Reparaciones", "repairs")
         navStock = navButton("Inventario", "stock")
+        navClients = navButton("Clientes", "clients")
         nav.addView(navRepairs, LinearLayout.LayoutParams(0, dp(46), 1f))
         nav.addView(navStock, LinearLayout.LayoutParams(0, dp(46), 1f))
+        nav.addView(navClients, LinearLayout.LayoutParams(0, dp(46), 1f))
         root.addView(nav)
 
         val scroll = ScrollView(this)
@@ -96,7 +100,7 @@ class MainActivity : Activity() {
         setOnClickListener {
             page = target
             updateNav()
-            if (target == "stock") showInventory() else showRepairs()
+            when (target) { "stock" -> showInventory(); "clients" -> showClients(); else -> showRepairs() }
         }
     }
 
@@ -106,6 +110,8 @@ class MainActivity : Activity() {
         navRepairs.setTextColor(if (page == "repairs") bg else muted)
         navStock.background = shape(if (page == "stock") accent else surface, 12)
         navStock.setTextColor(if (page == "stock") bg else muted)
+        navClients.background = shape(if (page == "clients") accent else surface, 12)
+        navClients.setTextColor(if (page == "clients") bg else muted)
     }
 
     private fun heading(value: String) {
@@ -213,6 +219,7 @@ class MainActivity : Activity() {
                     put("parts", usedParts)
                 }
                 repairs.add(0, repair)
+                registerClient(c, phone.text.toString().trim())
                 chosenParts.clear()
                 saveData()
                 toast("Reparación guardada y existencias descontadas.")
@@ -268,6 +275,107 @@ class MainActivity : Activity() {
             content.addView(item)
             gap(9)
         }
+    }
+
+    private fun registerClient(name: String, phone: String) {
+        val normalized = phone.trim()
+        val existing = clients.find {
+            (normalized.isNotBlank() && it.optString("phone").trim() == normalized) ||
+                (normalized.isBlank() && it.optString("name").equals(name, true))
+        }
+        if (existing == null) {
+            clients.add(0, JSONObject().apply {
+                put("id", System.currentTimeMillis())
+                put("name", name)
+                put("phone", normalized)
+            })
+            saveData()
+        }
+    }
+
+    private fun showClients() {
+        content.removeAllViews()
+        heading("Clientes")
+        val summary = card()
+        summary.addView(text(clients.size.toString() + " clientes registrados", 19f, accent, true))
+        summary.addView(text("Cada ficha reúne las reparaciones y el saldo pendiente.", 12f, muted))
+        content.addView(summary)
+        heading("Añadir cliente")
+        val form = card()
+        val name = input("Nombre del cliente")
+        val phone = input("Teléfono de contacto")
+        form.addView(name)
+        form.addView(phone)
+        form.addView(button("GUARDAR CLIENTE") {
+            val n = name.text.toString().trim()
+            val p = phone.text.toString().trim()
+            if (n.isBlank()) toast("Escribe el nombre del cliente.")
+            else if (clients.any { p.isNotBlank() && it.optString("phone").trim() == p }) {
+                toast("Ya existe un cliente con ese teléfono.")
+            } else {
+                clients.add(0, JSONObject().apply {
+                    put("id", System.currentTimeMillis())
+                    put("name", n)
+                    put("phone", p)
+                })
+                saveData()
+                showClients()
+                toast("Cliente guardado.")
+            }
+        })
+        content.addView(form)
+        heading("Directorio de clientes")
+        if (clients.isEmpty()) content.addView(text("Los clientes aparecerán aquí al registrarlos o al crear su primera reparación.", 13f, muted))
+        clients.forEach { client ->
+            val history = repairs.filter {
+                val cp = client.optString("phone").trim()
+                if (cp.isNotBlank()) it.optString("phone").trim() == cp
+                else it.optString("client").equals(client.optString("name"), true)
+            }
+            val due = history.sumOf { (it.optDouble("price") - it.optDouble("advance")).coerceAtLeast(0.0) }
+            val item = card()
+            item.addView(text(client.optString("name"), 16f, Color.WHITE, true))
+            item.addView(text("Teléfono: " + client.optString("phone", "No indicado"), 12f, muted))
+            item.addView(text(history.size.toString() + " reparaciones · Pendiente: " + money(due), 12f, accent, true))
+            item.addView(button("VER HISTORIAL") { showClientHistory(client) })
+            content.addView(item)
+            gap(9)
+        }
+    }
+
+    private fun showClientHistory(client: JSONObject) {
+        content.removeAllViews()
+        heading("Historial del cliente")
+        val profile = card()
+        profile.addView(text(client.optString("name"), 19f, accent, true))
+        profile.addView(text("Teléfono: " + client.optString("phone"), 13f, muted))
+        content.addView(profile)
+        val history = repairs.filter {
+            val cp = client.optString("phone").trim()
+            if (cp.isNotBlank()) it.optString("phone").trim() == cp
+            else it.optString("client").equals(client.optString("name"), true)
+        }
+        val totalPaid = history.sumOf { it.optDouble("advance") }
+        val totalDue = history.sumOf { (it.optDouble("price") - it.optDouble("advance")).coerceAtLeast(0.0) }
+        val totals = card()
+        totals.addView(text("Reparaciones: " + history.size, 14f, Color.WHITE, true))
+        totals.addView(text("Anticipos registrados: " + money(totalPaid), 13f, muted))
+        totals.addView(text("Saldo pendiente: " + money(totalDue), 13f, accent, true))
+        content.addView(totals)
+        heading("Órdenes de reparación")
+        if (history.isEmpty()) content.addView(text("Este cliente todavía no tiene reparaciones.", 13f, muted))
+        history.forEach { repair ->
+            val item = card()
+            item.addView(text(repair.optString("model"), 15f, Color.WHITE, true))
+            item.addView(text(repair.optString("fault"), 12f, muted))
+            item.addView(text("Estado: " + repair.optString("status"), 12f, accent, true))
+            item.addView(text("Precio: " + money(repair.optDouble("price")) +
+                " · Anticipo: " + money(repair.optDouble("advance")) +
+                " · Debe: " + money((repair.optDouble("price") - repair.optDouble("advance")).coerceAtLeast(0.0)), 12f, muted))
+            content.addView(item)
+            gap(8)
+        }
+        content.addView(button("VOLVER A CLIENTES") { showClients() })
     }
 
     private fun chooseParts() {
@@ -409,6 +517,24 @@ class MainActivity : Activity() {
             val oldInventory = JSONArray(prefs.getString("inventory", "[]") ?: "[]")
             for (i in 0 until oldInventory.length()) inventory.add(oldInventory.getJSONObject(i))
         } catch (_: Exception) { inventory.clear() }
+        try {
+            val oldClients = JSONArray(prefs.getString("clients", "[]") ?: "[]")
+            for (i in 0 until oldClients.length()) clients.add(oldClients.getJSONObject(i))
+        } catch (_: Exception) { clients.clear() }
+        repairs.forEach { repair ->
+            val name = repair.optString("client").trim()
+            val phone = repair.optString("phone").trim()
+            if (name.isNotBlank() && clients.none {
+                (phone.isNotBlank() && it.optString("phone").trim() == phone) ||
+                    (phone.isBlank() && it.optString("name").equals(name, true))
+            }) {
+                clients.add(JSONObject().apply {
+                    put("id", repair.optLong("id"))
+                    put("name", name)
+                    put("phone", phone)
+                })
+            }
+        }
     }
 
     private fun saveData() {
@@ -419,6 +545,7 @@ class MainActivity : Activity() {
         getSharedPreferences(prefsName, MODE_PRIVATE).edit()
             .putString("repairs", r.toString())
             .putString("inventory", s.toString())
+            .putString("clients", JSONArray().apply { clients.forEach { put(it) } }.toString())
             .apply()
     }
 
