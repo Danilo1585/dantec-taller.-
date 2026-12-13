@@ -190,11 +190,14 @@ class MainActivity : Activity() {
                 toast("No hay existencias suficientes de uno de los repuestos.")
             } else {
                 val usedParts = JSONArray()
+                var partsCost = 0.0
                 chosenParts.forEach { part ->
                     val stockItem = inventory.find { it.optLong("id") == part.optLong("id") }
                     if (stockItem != null) {
+                        val unitCost = stockItem.optDouble("cost", 0.0)
                         stockItem.put("stock", stockItem.optInt("stock") - part.optInt("quantity"))
-                        usedParts.put(JSONObject(part.toString()))
+                        partsCost += unitCost * part.optInt("quantity")
+                        usedParts.put(JSONObject(part.toString()).put("unitCost", unitCost))
                     }
                 }
                 val repair = JSONObject().apply {
@@ -205,6 +208,7 @@ class MainActivity : Activity() {
                     put("fault", f)
                     put("price", p)
                     put("advance", a)
+                    put("partsCost", partsCost)
                     put("status", status.selectedItem.toString())
                     put("parts", usedParts)
                 }
@@ -225,6 +229,9 @@ class MainActivity : Activity() {
             item.addView(text("Teléfono: " + repair.optString("phone"), 12f, muted))
             val balance = (repair.optDouble("price") - repair.optDouble("advance")).coerceAtLeast(0.0)
             item.addView(text("Total: " + money(repair.optDouble("price")) + "    Pendiente: " + money(balance), 12f, accent, true))
+            val partsCost = repair.optDouble("partsCost", 0.0)
+            item.addView(text("Coste de repuestos: " + money(partsCost) +
+                "    Resta tras piezas: " + money(repair.optDouble("price") - partsCost), 12f, muted, true))
             val used = repair.optJSONArray("parts") ?: JSONArray()
             if (used.length() > 0) {
                 val names = (0 until used.length()).joinToString { i ->
@@ -295,6 +302,7 @@ class MainActivity : Activity() {
                         chosenParts.add(JSONObject().apply {
                             put("id", item.optLong("id"))
                             put("name", item.optString("name"))
+                            put("unitCost", item.optDouble("cost", 0.0))
                             put("quantity", count)
                         })
                     } else existing.put("quantity", already + count)
