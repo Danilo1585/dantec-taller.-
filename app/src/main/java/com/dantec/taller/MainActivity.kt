@@ -19,11 +19,13 @@ class MainActivity : Activity() {
     private val repairs = mutableListOf<JSONObject>()
     private val inventory = mutableListOf<JSONObject>()
     private val clients = mutableListOf<JSONObject>()
+    private val expenses = mutableListOf<JSONObject>()
     private val chosenParts = mutableListOf<JSONObject>()
     private lateinit var content: LinearLayout
     private lateinit var navRepairs: Button
     private lateinit var navStock: Button
     private lateinit var navClients: Button
+    private lateinit var navFinance: Button
     private var page = "repairs"
     private val bg = Color.rgb(12, 20, 37)
     private val surface = Color.rgb(25, 38, 60)
@@ -77,9 +79,11 @@ class MainActivity : Activity() {
         navRepairs = navButton("Reparaciones", "repairs")
         navStock = navButton("Inventario", "stock")
         navClients = navButton("Clientes", "clients")
+        navFinance = navButton("Finanzas", "finance")
         nav.addView(navRepairs, LinearLayout.LayoutParams(0, dp(46), 1f))
         nav.addView(navStock, LinearLayout.LayoutParams(0, dp(46), 1f))
         nav.addView(navClients, LinearLayout.LayoutParams(0, dp(46), 1f))
+        nav.addView(navFinance, LinearLayout.LayoutParams(0, dp(46), 1f))
         root.addView(nav)
 
         val scroll = ScrollView(this)
@@ -100,7 +104,7 @@ class MainActivity : Activity() {
         setOnClickListener {
             page = target
             updateNav()
-            when (target) { "stock" -> showInventory(); "clients" -> showClients(); else -> showRepairs() }
+            when (target) { "stock" -> showInventory(); "clients" -> showClients(); "finance" -> showFinance(); else -> showRepairs() }
         }
     }
 
@@ -112,6 +116,8 @@ class MainActivity : Activity() {
         navStock.setTextColor(if (page == "stock") bg else muted)
         navClients.background = shape(if (page == "clients") accent else surface, 12)
         navClients.setTextColor(if (page == "clients") bg else muted)
+        navFinance.background = shape(if (page == "finance") accent else surface, 12)
+        navFinance.setTextColor(if (page == "finance") bg else muted)
     }
 
     private fun heading(value: String) {
@@ -404,6 +410,101 @@ class MainActivity : Activity() {
         content.addView(button("VOLVER A CLIENTES") { showClients() })
     }
 
+    private fun showFinance() {
+        content.removeAllViews()
+        heading("Finanzas del taller")
+        val received = repairs.sumOf { it.optDouble("advance", 0.0) }
+        val outstanding = repairs.sumOf { (it.optDouble("price", 0.0) - it.optDouble("advance", 0.0)).coerceAtLeast(0.0) }
+        val spent = expenses.sumOf { it.optDouble("amount", 0.0) }
+        val cash = received - spent
+        val summary = card()
+        summary.addView(text("Dinero recibido: " + money(received), 17f, accent, true))
+        summary.addView(text("Pendiente por cobrar: " + money(outstanding), 14f, Color.WHITE, true))
+        summary.addView(text("Gastos registrados: " + money(spent), 14f, muted))
+        summary.addView(text("Balance de caja: " + money(cash), 16f, if (cash >= 0) accent else Color.rgb(255, 181, 84), true))
+        summary.addView(text("El balance resta los gastos registrados al dinero cobrado; no incluye cobros aún pendientes.", 11f, muted))
+        content.addView(summary)
+
+        heading("Registrar un cobro")
+        val pendingRepairs = repairs.filter { it.optDouble("advance") < it.optDouble("price") }
+        if (pendingRepairs.isEmpty()) {
+            content.addView(text("No hay reparaciones con saldo pendiente.", 12f, muted))
+        } else {
+            pendingRepairs.forEach { repair ->
+                val due = (repair.optDouble("price") - repair.optDouble("advance")).coerceAtLeast(0.0)
+                val item = card()
+                item.addView(text(repair.optString("client") + " · " + repair.optString("model"), 14f, Color.WHITE, true))
+                item.addView(text("Debe: " + money(due) + " · Anticipos: " + money(repair.optDouble("advance")), 12f, muted))
+                item.addView(button("REGISTRAR PAGO") {
+                    val amount = EditText(this).apply {
+                        hint = "Importe recibido"
+                        inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    }
+                    AlertDialog.Builder(this).setTitle("Registrar pago").setView(amount)
+                        .setNegativeButton("Cancelar", null)
+                        .setPositiveButton("Guardar") { _, _ ->
+                            val payment = amount.text.toString().replace(",", ".").toDoubleOrNull() ?: 0.0
+                            val currentDue = (repair.optDouble("price") - repair.optDouble("advance")).coerceAtLeast(0.0)
+                            if (payment <= 0 || payment > currentDue) {
+                                toast("Introduce un importe válido, hasta " + money(currentDue))
+                            } else {
+                                repair.put("advance", repair.optDouble("advance") + payment)
+                                saveData()
+                                showFinance()
+                                toast("Pago registrado.")
+                            }
+                        }.show()
+                })
+                content.addView(item)
+                gap(7)
+            }
+        }
+
+        heading("Registrar gasto")
+        val form = card()
+        val description = input("Concepto del gasto")
+        val amount = input("Importe", false, true)
+        form.addView(description)
+        form.addView(amount)
+        form.addView(button("GUARDAR GASTO") {
+            val d = description.text.toString().trim()
+            val a = amount.text.toString().replace(",", ".").toDoubleOrNull()
+            if (d.isBlank() || a == null || a <= 0) {
+                toast("Escribe el concepto y un importe válido.")
+            } else {
+                expenses.add(0, JSONObject().apply {
+                    put("id", System.currentTimeMillis())
+                    put("description", d)
+                    put("amount", a)
+                    put("date", System.currentTimeMillis())
+                })
+                saveData()
+                showFinance()
+                toast("Gasto guardado.")
+            }
+        })
+        content.addView(form)
+
+        heading("Gastos registrados")
+        if (expenses.isEmpty()) content.addView(text("Todavía no hay gastos registrados.", 12f, muted))
+        expenses.forEach { expense ->
+            val item = card()
+            item.addView(text(expense.optString("description"), 14f, Color.WHITE, true))
+            item.addView(text(money(expense.optDouble("amount")), 13f, accent, true))
+            item.addView(button("Eliminar gasto") {
+                AlertDialog.Builder(this).setMessage("¿Eliminar este gasto?")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Eliminar") { _, _ ->
+                        expenses.remove(expense)
+                        saveData()
+                        showFinance()
+                    }.show()
+            })
+            content.addView(item)
+            gap(7)
+        }
+    }
+
     private fun chooseParts() {
         val available = inventory.filter { it.optInt("stock") > 0 }
         if (available.isEmpty()) {
@@ -547,6 +648,10 @@ class MainActivity : Activity() {
             val oldClients = JSONArray(prefs.getString("clients", "[]") ?: "[]")
             for (i in 0 until oldClients.length()) clients.add(oldClients.getJSONObject(i))
         } catch (_: Exception) { clients.clear() }
+        try {
+            val oldExpenses = JSONArray(prefs.getString("expenses", "[]") ?: "[]")
+            for (i in 0 until oldExpenses.length()) expenses.add(oldExpenses.getJSONObject(i))
+        } catch (_: Exception) { expenses.clear() }
         repairs.forEach { repair ->
             val name = repair.optString("client").trim()
             val phone = repair.optString("phone").trim()
@@ -572,6 +677,7 @@ class MainActivity : Activity() {
             .putString("repairs", r.toString())
             .putString("inventory", s.toString())
             .putString("clients", JSONArray().apply { clients.forEach { put(it) } }.toString())
+            .putString("expenses", JSONArray().apply { expenses.forEach { put(it) } }.toString())
             .apply()
     }
 
