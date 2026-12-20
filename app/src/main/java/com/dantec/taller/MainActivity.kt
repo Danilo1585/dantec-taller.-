@@ -244,6 +244,9 @@ class MainActivity : Activity() {
                     put("advance", a)
                     put("partsCost", partsCost)
                     put("status", status.selectedItem.toString())
+                    put("warrantyDays", 30)
+                    put("warrantyConditions", "Cubre fallos relacionados con el trabajo realizado. No cubre golpes, humedad ni manipulación de terceros.")
+                    put("warrantyStart", 0L)
                     put("parts", usedParts)
                 }
                 repairs.add(0, repair)
@@ -280,6 +283,8 @@ class MainActivity : Activity() {
                 }
                 item.addView(text("Repuestos: " + names, 11f, muted))
             }
+            item.addView(text("Garantía: " + warrantyText(repair), 11f, if (warrantyExpired(repair)) Color.rgb(255, 181, 84) else muted, true))
+            item.addView(button("CONFIGURAR GARANTÍA") { configureWarranty(repair) })
             item.addView(button("VER / COMPARTIR RECIBO") { showReceipt(repair) })
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val spinner = Spinner(this)
@@ -290,6 +295,9 @@ class MainActivity : Activity() {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                     if (repair.optString("status") != states[position]) {
                         repair.put("status", states[position])
+                        if (states[position] == "Entregado" && repair.optLong("warrantyStart", 0L) == 0L) {
+                            repair.put("warrantyStart", System.currentTimeMillis())
+                        }
                         saveData()
                     }
                 }
@@ -309,6 +317,57 @@ class MainActivity : Activity() {
             content.addView(item)
             gap(9)
         }
+    }
+
+    private fun warrantyExpired(repair: JSONObject): Boolean {
+        val start = repair.optLong("warrantyStart", 0L)
+        if (start == 0L) return false
+        val end = start + repair.optInt("warrantyDays", 30).coerceAtLeast(0) * 24L * 60L * 60L * 1000L
+        return System.currentTimeMillis() > end
+    }
+
+    private fun warrantyText(repair: JSONObject): String {
+        val start = repair.optLong("warrantyStart", 0L)
+        val days = repair.optInt("warrantyDays", 30)
+        if (start == 0L) return "$days días desde la entrega"
+        val end = start + days.coerceAtLeast(0) * 24L * 60L * 60L * 1000L
+        val date = java.text.SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(java.util.Date(end))
+        return if (warrantyExpired(repair)) "Vencida ($date)" else "Vigente hasta $date"
+    }
+
+    private fun configureWarranty(repair: JSONObject) {
+        val days = EditText(this).apply {
+            hint = "Duración en días"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(repair.optInt("warrantyDays", 30).toString())
+        }
+        val conditions = EditText(this).apply {
+            hint = "Condiciones de garantía"
+            setText(repair.optString("warrantyConditions",
+                "Cubre fallos relacionados con el trabajo realizado. No cubre golpes, humedad ni manipulación de terceros."))
+            minLines = 3
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), 0)
+            addView(days)
+            addView(conditions)
+        }
+        AlertDialog.Builder(this).setTitle("Garantía de reparación").setView(box)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Guardar") { _, _ ->
+                val duration = days.text.toString().toIntOrNull()
+                val terms = conditions.text.toString().trim()
+                if (duration == null || duration < 0 || duration > 3650 || terms.isBlank()) {
+                    toast("Introduce una duración válida y las condiciones.")
+                } else {
+                    repair.put("warrantyDays", duration)
+                    repair.put("warrantyConditions", terms)
+                    saveData()
+                    showRepairs()
+                    toast("Garantía actualizada.")
+                }
+            }.show()
     }
 
     private fun showReceipt(repair: JSONObject) {
@@ -342,6 +401,8 @@ Total: ${money(total)}
 Anticipo recibido: ${money(paid)}
 SALDO PENDIENTE: ${money(balance)}
 Estado: ${repair.optString("status")}
+Garantía: ${warrantyText(repair)}
+Condiciones: ${repair.optString("warrantyConditions", "Consultar con el taller.")}
 --------------------------------
 Gracias por confiar en DANTEC.
 Conserve este recibo como comprobante.
