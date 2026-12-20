@@ -173,6 +173,24 @@ class MainActivity : Activity() {
         val status = Spinner(this)
         status.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, states)
         form.addView(status)
+
+        form.addView(text("REVISIÓN AL RECIBIR EL CELULAR", 12f, accent, true).apply {
+            setPadding(0, dp(10), 0, dp(6))
+        })
+        form.addView(text("Marca los elementos que comprobaste al recibir el equipo.", 11f, muted))
+        val checkItems = listOf("Pantalla y táctil", "Cámaras", "Carga y conector", "Altavoz y micrófono",
+            "Botones", "Señal y Wi-Fi", "Carcasa y estado físico")
+        val inspection = linkedMapOf<String, CheckBox>()
+        checkItems.forEach { label ->
+            val check = CheckBox(this).apply {
+                text = label
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+            }
+            inspection[label] = check
+            form.addView(check)
+        }
         form.addView(button("＋  Seleccionar repuestos") { chooseParts() })
         val selectedLabel = text("Repuestos seleccionados: " + chosenParts.size, 12f, muted)
         selectedLabel.setPadding(0, dp(8), 0, dp(8))
@@ -206,8 +224,11 @@ class MainActivity : Activity() {
                         usedParts.put(JSONObject(part.toString()).put("unitCost", unitCost))
                     }
                 }
+                val checkedItems = JSONArray()
+                inspection.forEach { (label, check) -> if (check.isChecked) checkedItems.put(label) }
                 val repair = JSONObject().apply {
                     put("id", System.currentTimeMillis())
+                    put("inspection", checkedItems)
                     put("client", c)
                     put("phone", phone.text.toString().trim())
                     put("model", m)
@@ -234,6 +255,11 @@ class MainActivity : Activity() {
             item.addView(text(repair.optString("client") + "  ·  " + repair.optString("model"), 15f, Color.WHITE, true))
             item.addView(text(repair.optString("fault"), 12f, muted))
             item.addView(text("Teléfono: " + repair.optString("phone"), 12f, muted))
+            val inspection = repair.optJSONArray("inspection") ?: JSONArray()
+            if (inspection.length() > 0) {
+                val reviewed = (0 until inspection.length()).joinToString { i -> inspection.optString(i) }
+                item.addView(text("Revisado al recibir: " + reviewed, 11f, muted))
+            }
             val balance = (repair.optDouble("price") - repair.optDouble("advance")).coerceAtLeast(0.0)
             item.addView(text("Total: " + money(repair.optDouble("price")) + "    Pendiente: " + money(balance), 12f, accent, true))
             val partsCost = repair.optDouble("partsCost", 0.0)
