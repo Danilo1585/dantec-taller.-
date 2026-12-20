@@ -35,6 +35,23 @@ jobs:
         run: |
           sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Preparar firma permanente
+        env:
+          DANTEC_KEYSTORE_BASE64: ${{ secrets.DANTEC_KEYSTORE_BASE64 }}
+          DANTEC_KEYSTORE_PASSWORD: ${{ secrets.DANTEC_KEYSTORE_PASSWORD }}
+          DANTEC_KEY_ALIAS: ${{ secrets.DANTEC_KEY_ALIAS }}
+          DANTEC_KEY_PASSWORD: ${{ secrets.DANTEC_KEY_PASSWORD }}
+        run: |
+          test -n "$DANTEC_KEYSTORE_BASE64" || (echo "Falta el secreto DANTEC_KEYSTORE_BASE64" && exit 1)
+          test -n "$DANTEC_KEYSTORE_PASSWORD" || (echo "Falta el secreto DANTEC_KEYSTORE_PASSWORD" && exit 1)
+          test -n "$DANTEC_KEY_ALIAS" || (echo "Falta el secreto DANTEC_KEY_ALIAS" && exit 1)
+          test -n "$DANTEC_KEY_PASSWORD" || (echo "Falta el secreto DANTEC_KEY_PASSWORD" && exit 1)
+          echo "$DANTEC_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/dantec-release.jks"
+          echo "DANTEC_KEYSTORE_PATH=$RUNNER_TEMP/dantec-release.jks" >> "$GITHUB_ENV"
+          echo "DANTEC_KEYSTORE_PASSWORD=$DANTEC_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "DANTEC_KEY_ALIAS=$DANTEC_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "DANTEC_KEY_PASSWORD=$DANTEC_KEY_PASSWORD" >> "$GITHUB_ENV"
+
       - name: Compilar APK
         run: gradle --no-daemon assembleDebug
 
