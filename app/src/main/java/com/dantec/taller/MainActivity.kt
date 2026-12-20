@@ -27,6 +27,7 @@ class MainActivity : Activity() {
     private lateinit var navStock: Button
     private lateinit var navClients: Button
     private lateinit var navFinance: Button
+    private lateinit var navWarranty: Button
     private var page = "repairs"
     private val bg = Color.rgb(12, 20, 37)
     private val surface = Color.rgb(25, 38, 60)
@@ -81,10 +82,12 @@ class MainActivity : Activity() {
         navStock = navButton("Inventario", "stock")
         navClients = navButton("Clientes", "clients")
         navFinance = navButton("Finanzas", "finance")
+        navWarranty = navButton("Garantías", "warranty")
         nav.addView(navRepairs, LinearLayout.LayoutParams(0, dp(46), 1f))
         nav.addView(navStock, LinearLayout.LayoutParams(0, dp(46), 1f))
         nav.addView(navClients, LinearLayout.LayoutParams(0, dp(46), 1f))
         nav.addView(navFinance, LinearLayout.LayoutParams(0, dp(46), 1f))
+        nav.addView(navWarranty, LinearLayout.LayoutParams(0, dp(46), 1f))
         root.addView(nav)
 
         val scroll = ScrollView(this)
@@ -105,7 +108,7 @@ class MainActivity : Activity() {
         setOnClickListener {
             page = target
             updateNav()
-            when (target) { "stock" -> showInventory(); "clients" -> showClients(); "finance" -> showFinance(); else -> showRepairs() }
+            when (target) { "stock" -> showInventory(); "clients" -> showClients(); "finance" -> showFinance(); "warranty" -> showWarranty(); else -> showRepairs() }
         }
     }
 
@@ -119,6 +122,8 @@ class MainActivity : Activity() {
         navClients.setTextColor(if (page == "clients") bg else muted)
         navFinance.background = shape(if (page == "finance") accent else surface, 12)
         navFinance.setTextColor(if (page == "finance") bg else muted)
+        navWarranty.background = shape(if (page == "warranty") accent else surface, 12)
+        navWarranty.setTextColor(if (page == "warranty") bg else muted)
     }
 
     private fun heading(value: String) {
@@ -328,18 +333,64 @@ class MainActivity : Activity() {
 
     private fun warrantyText(repair: JSONObject): String {
         val start = repair.optLong("warrantyStart", 0L)
-        val days = repair.optInt("warrantyDays", 30)
+        val days = repair.optInt("warrantyDays", 7)
         if (start == 0L) return "$days días desde la entrega"
         val end = start + days.coerceAtLeast(0) * 24L * 60L * 60L * 1000L
         val date = java.text.SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(java.util.Date(end))
         return if (warrantyExpired(repair)) "Vencida ($date)" else "Vigente hasta $date"
     }
 
+    private fun showWarranty() {
+        content.removeAllViews()
+        heading("Control de garantías")
+        val delivered = repairs.filter { it.optLong("warrantyStart", 0L) > 0L }
+        val active = delivered.filter { !warrantyExpired(it) }
+        val expired = delivered.filter { warrantyExpired(it) }
+        val notStarted = repairs.size - delivered.size
+
+        val summary = card()
+        summary.addView(text(active.size.toString() + " garantías vigentes", 18f, accent, true))
+        summary.addView(text(expired.size.toString() + " garantías vencidas", 14f, Color.rgb(255, 181, 84), true))
+        summary.addView(text(notStarted.toString() + " pendientes de iniciar (equipo no marcado como entregado)", 12f, muted))
+        content.addView(summary)
+
+        fun addWarrantySection(title: String, items: List<JSONObject>, expiredSection: Boolean) {
+            heading(title)
+            if (items.isEmpty()) {
+                content.addView(text("No hay garantías en esta sección.", 12f, muted))
+                return
+            }
+            items.forEach { repair ->
+                val item = card()
+                item.addView(text(repair.optString("client") + " · " + repair.optString("model"), 15f, Color.WHITE, true))
+                item.addView(text("Teléfono: " + repair.optString("phone", "No indicado"), 12f, muted))
+                item.addView(text("Trabajo: " + repair.optString("fault"), 12f, muted))
+                item.addView(text("Orden: " + repair.optLong("id"), 11f, muted))
+                item.addView(text(warrantyText(repair), 13f,
+                    if (expiredSection) Color.rgb(255, 181, 84) else accent, true))
+                item.addView(button("VER RECIBO") { showReceipt(repair) })
+                item.addView(button("CONFIGURAR GARANTÍA") { configureWarranty(repair) })
+                content.addView(item)
+                gap(8)
+            }
+        }
+
+        addWarrantySection("Garantías vigentes", active, false)
+        addWarrantySection("Garantías vencidas", expired, true)
+        heading("Garantías aún no iniciadas")
+        val waiting = repairs.filter { it.optLong("warrantyStart", 0L) == 0L }
+        if (waiting.isEmpty()) {
+            content.addView(text("No hay reparaciones pendientes de entrega.", 12f, muted))
+        } else {
+            content.addView(text("La garantía comienza cuando cambias el estado de la reparación a «Entregado».", 12f, muted))
+        }
+    }
+
     private fun configureWarranty(repair: JSONObject) {
         val days = EditText(this).apply {
             hint = "Duración en días"
             inputType = InputType.TYPE_CLASS_NUMBER
-            setText(repair.optInt("warrantyDays", 30).toString())
+            setText(repair.optInt("warrantyDays", 7).toString())
         }
         val conditions = EditText(this).apply {
             hint = "Condiciones de garantía"
