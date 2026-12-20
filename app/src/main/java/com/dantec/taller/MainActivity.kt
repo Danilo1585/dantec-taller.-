@@ -244,7 +244,7 @@ class MainActivity : Activity() {
                     put("advance", a)
                     put("partsCost", partsCost)
                     put("status", status.selectedItem.toString())
-                    put("warrantyDays", 30)
+                    put("warrantyDays", 7)
                     put("warrantyConditions", "Cubre fallos relacionados con el trabajo realizado. No cubre golpes, humedad ni manipulación de terceros.")
                     put("warrantyStart", 0L)
                     put("parts", usedParts)
@@ -322,7 +322,7 @@ class MainActivity : Activity() {
     private fun warrantyExpired(repair: JSONObject): Boolean {
         val start = repair.optLong("warrantyStart", 0L)
         if (start == 0L) return false
-        val end = start + repair.optInt("warrantyDays", 30).coerceAtLeast(0) * 24L * 60L * 60L * 1000L
+        val end = start + repair.optInt("warrantyDays", 7).coerceAtLeast(0) * 24L * 60L * 60L * 1000L
         return System.currentTimeMillis() > end
     }
 
