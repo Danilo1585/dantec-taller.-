@@ -2,6 +2,7 @@ package com.dantec.taller
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.os.Bundle
 import android.graphics.Color
 import android.graphics.Typeface
@@ -279,6 +280,7 @@ class MainActivity : Activity() {
                 }
                 item.addView(text("Repuestos: " + names, 11f, muted))
             }
+            item.addView(button("VER / COMPARTIR RECIBO") { showReceipt(repair) })
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val spinner = Spinner(this)
             spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, states)
@@ -307,6 +309,55 @@ class MainActivity : Activity() {
             content.addView(item)
             gap(9)
         }
+    }
+
+    private fun showReceipt(repair: JSONObject) {
+        val date = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+            .format(java.util.Date(repair.optLong("id", System.currentTimeMillis())))
+        val total = repair.optDouble("price", 0.0)
+        val paid = repair.optDouble("advance", 0.0)
+        val balance = (total - paid).coerceAtLeast(0.0)
+        val parts = repair.optJSONArray("parts") ?: JSONArray()
+        val partLines = if (parts.length() == 0) "Sin repuestos registrados" else
+            (0 until parts.length()).joinToString("\\n") { i ->
+                val part = parts.getJSONObject(i)
+                "• " + part.optString("name") + " x" + part.optInt("quantity")
+            }
+        val receipt = """
+DANTEC
+GESTIÓN DE REPARACIONES
+--------------------------------
+RECIBO DE SERVICIO
+Fecha: $date
+Cliente: ${repair.optString("client")}
+Teléfono: ${repair.optString("phone", "No indicado")}
+Equipo: ${repair.optString("model")}
+Avería / trabajo solicitado:
+${repair.optString("fault")}
+--------------------------------
+Repuestos utilizados:
+$partLines
+--------------------------------
+Total: ${money(total)}
+Anticipo recibido: ${money(paid)}
+SALDO PENDIENTE: ${money(balance)}
+Estado: ${repair.optString("status")}
+--------------------------------
+Gracias por confiar en DANTEC.
+Conserve este recibo como comprobante.
+        """.trimIndent()
+        AlertDialog.Builder(this)
+            .setTitle("Recibo DANTEC")
+            .setMessage(receipt)
+            .setNegativeButton("Cerrar", null)
+            .setPositiveButton("Compartir") { _, _ ->
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Recibo de reparación DANTEC")
+                    putExtra(Intent.EXTRA_TEXT, receipt)
+                }
+                startActivity(Intent.createChooser(share, "Compartir recibo"))
+            }.show()
     }
 
     private fun registerClient(name: String, phone: String) {
